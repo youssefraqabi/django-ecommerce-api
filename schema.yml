@@ -1,0 +1,1683 @@
+openapi: 3.0.3
+info:
+  title: E-commerce REST API
+  version: 1.0.0
+  description: A Django REST Framework e-commerce API featuring product management,
+    JWT authentication, shopping cart, order processing, and PostgreSQL concurrency
+    protection.
+paths:
+  /api/cart/:
+    get:
+      operationId: cart_retrieve
+      description: Returns the authenticated user's shopping cart, including its items,
+        subtotals, and total price. Creates an empty cart if one does not exist.
+      summary: Retrieve shopping cart
+      tags:
+      - Cart
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+  /api/cart/items/:
+    post:
+      operationId: cart_items_create
+      description: Adds a product to the authenticated user's cart. If the product
+        already exists, its quantity is increased. Product availability and stock
+        are validated.
+      summary: Add a product to the cart
+      tags:
+      - Cart
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddToCartRequest'
+            examples:
+              AddProduct:
+                value:
+                  product: 1
+                  quantity: 2
+                summary: Add product
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AddToCartRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AddToCartRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartItem'
+          description: Existing cart item quantity increased.
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartItem'
+          description: New cart item created.
+        '400':
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                - type: object
+                  properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+              examples:
+                InsufficientStock:
+                  value:
+                    quantity:
+                    - Not enough stock available.
+                  summary: Insufficient stock
+          description: Invalid product, quantity, or insufficient stock.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+  /api/cart/items/{id}/:
+    patch:
+      operationId: cart_items_partial_update
+      description: Replaces the quantity of an existing cart item. Customers can only
+        update their own cart items. The new quantity must be positive and within
+        available stock.
+      summary: Update cart item quantity
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Cart
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateCartItemRequest'
+            examples:
+              UpdateQuantity:
+                value:
+                  quantity: 3
+                summary: Update quantity
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateCartItemRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateCartItemRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CartItem'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                - type: object
+                  properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+          description: Invalid quantity or unavailable stock.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: ''
+  /api/cart/items/{id}/delete/:
+    delete:
+      operationId: cart_items_delete_destroy
+      description: Removes an item from the authenticated user's cart. Customers cannot
+        delete another user's cart items.
+      summary: Remove a cart item
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Cart
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: Cart item deleted successfully.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: ''
+  /api/categories/:
+    get:
+      operationId: categories_list
+      description: Retrieve a paginated list of product categories. This endpoint
+        is publicly accessible and does not require authentication.
+      summary: List categories
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - Categories
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategoryList'
+              examples:
+                CategoryExample:
+                  value:
+                    count: 123
+                    next: http://api.example.org/accounts/?page=4
+                    previous: http://api.example.org/accounts/?page=2
+                    results:
+                    - id: 1
+                      name: Electronics
+                      slug: electronics
+                      description: Electronic devices and accessories.
+                  summary: Category example
+          description: ''
+  /api/orders/:
+    get:
+      operationId: orders_list
+      description: Returns a paginated list of orders belonging to the authenticated
+        user.
+      summary: List customer orders
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - Orders
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOrderList'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+  /api/orders/{id}/:
+    get:
+      operationId: orders_retrieve
+      description: Returns an order and its items. Customers can only retrieve their
+        own orders.
+      summary: Retrieve order details
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Orders
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: ''
+  /api/orders/{id}/status/:
+    patch:
+      operationId: orders_status_partial_update
+      description: |-
+        Staff-only endpoint for updating an order's status.
+
+        Allowed transitions:
+        - pending -> processing or cancelled
+        - processing -> shipped or cancelled
+        - shipped -> delivered
+        - delivered and cancelled are terminal states.
+      summary: Update order status
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Orders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrderStatusUpdateRequest'
+            examples:
+              ProcessOrder:
+                value:
+                  status: processing
+                summary: Process order
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedOrderStatusUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedOrderStatusUpdateRequest'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderStatusUpdate'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                - type: object
+                  properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+              examples:
+                InvalidStatusTransition:
+                  value:
+                    status:
+                    - Cannot change order status from 'delivered' to 'processing'.
+                  summary: Invalid status transition
+          description: Invalid status or forbidden status transition.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Staff privileges required.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: ''
+  /api/orders/checkout/:
+    post:
+      operationId: orders_checkout_create
+      description: Creates an order from the authenticated user's cart. Validates
+        product availability and stock, deducts stock, creates order items, and clears
+        the cart atomically. All database changes are rolled back if checkout fails.
+      summary: Checkout shopping cart
+      tags:
+      - Orders
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: Order created successfully.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                EmptyCart:
+                  value:
+                    detail: Your cart is empty.
+                  summary: Empty cart
+          description: Empty cart or insufficient product stock.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                CheckoutFailure:
+                  value:
+                    detail: Checkout could not be completed. Please try again.
+                  summary: Checkout failure
+          description: Temporary database failure.
+  /api/products/:
+    get:
+      operationId: products_list
+      description: Retrieve a paginated list of products. Supports category filtering,
+        availability filtering, searching by name or description, and ordering. Authentication
+        is not required.
+      summary: List products
+      parameters:
+      - in: query
+        name: category
+        schema:
+          type: integer
+        description: Filter products by category ID.
+      - in: query
+        name: is_available
+        schema:
+          type: boolean
+        description: Filter products by availability.
+      - in: query
+        name: ordering
+        schema:
+          type: string
+        description: 'Order by price, name, or created_at. Use a minus prefix for
+          descending order. Default: -created_at.'
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Search product names and descriptions.
+      tags:
+      - Products
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductList'
+              examples:
+                ProductResponseExample:
+                  value:
+                    count: 123
+                    next: http://api.example.org/accounts/?page=4
+                    previous: http://api.example.org/accounts/?page=2
+                    results:
+                    - id: 1
+                      category: 1
+                      name: Wireless Headphones
+                      slug: wireless-headphones
+                      description: Bluetooth wireless headphones.
+                      price: '390.99'
+                      stock: 25
+                      is_available: true
+                      created_at: '2026-11-28T10:00:00Z'
+                      updated_at: '2026-11-28T10:00:00Z'
+                  summary: Product response example
+          description: ''
+    post:
+      operationId: products_create
+      description: Create a new product. Only administrators can perform this operation.
+        The price must be greater than zero, stock must be non-negative, and the category
+        must exist.
+      summary: Create a product
+      tags:
+      - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+            examples:
+              ProductRequestExample:
+                value:
+                  category: 1
+                  name: Wireless Headphones
+                  slug: wireless-headphones
+                  description: Bluetooth wireless headphones.
+                  price: '390.99'
+                  stock: 25
+                  is_available: true
+                summary: Product request example
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                ProductResponseExample:
+                  value:
+                    id: 1
+                    category: 1
+                    name: Wireless Headphones
+                    slug: wireless-headphones
+                    description: Bluetooth wireless headphones.
+                    price: '390.99'
+                    stock: 25
+                    is_available: true
+                    created_at: '2026-11-28T10:00:00Z'
+                    updated_at: '2026-11-28T10:00:00Z'
+                  summary: Product response example
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+          description: Invalid product data.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Authentication required.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Administrator permission required.
+  /api/products/{id}/:
+    get:
+      operationId: products_retrieve
+      description: Retrieve detailed information about a product using its unique
+        ID. Authentication is not required.
+      summary: Retrieve a product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Products
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                ProductResponseExample:
+                  value:
+                    id: 1
+                    category: 1
+                    name: Wireless Headphones
+                    slug: wireless-headphones
+                    description: Bluetooth wireless headphones.
+                    price: '390.99'
+                    stock: 25
+                    is_available: true
+                    created_at: '2026-11-28T10:00:00Z'
+                    updated_at: '2026-11-28T10:00:00Z'
+                  summary: Product response example
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Product not found.
+    put:
+      operationId: products_update
+      description: Update an existing product using its unique ID. Provide all required
+        writable fields. Only administrators can perform this operation. The price
+        must be greater than zero, stock must be non-negative, and the category must
+        exist.
+      summary: Update a product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+            examples:
+              ProductRequestExample:
+                value:
+                  category: 1
+                  name: Wireless Headphones
+                  slug: wireless-headphones
+                  description: Bluetooth wireless headphones.
+                  price: '390.99'
+                  stock: 25
+                  is_available: true
+                summary: Product request example
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                ProductResponseExample:
+                  value:
+                    id: 1
+                    category: 1
+                    name: Wireless Headphones
+                    slug: wireless-headphones
+                    description: Bluetooth wireless headphones.
+                    price: '390.99'
+                    stock: 25
+                    is_available: true
+                    created_at: '2026-11-28T10:00:00Z'
+                    updated_at: '2026-11-28T10:00:00Z'
+                  summary: Product response example
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+          description: Invalid product data.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Authentication required.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Administrator permission required.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Product not found.
+    patch:
+      operationId: products_partial_update
+      description: Update selected fields of an existing product. Only administrators
+        can perform this operation. Fields omitted from the request remain unchanged.
+        All submitted fields must satisfy validation rules.
+      summary: Partially update a product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Products
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProductRequest'
+            examples:
+              ProductRequestExample:
+                value:
+                  category: 1
+                  name: Wireless Headphones
+                  slug: wireless-headphones
+                  description: Bluetooth wireless headphones.
+                  price: '390.99'
+                  stock: 25
+                  is_available: true
+                summary: Product request example
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProductRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProductRequest'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                ProductResponseExample:
+                  value:
+                    id: 1
+                    category: 1
+                    name: Wireless Headphones
+                    slug: wireless-headphones
+                    description: Bluetooth wireless headphones.
+                    price: '390.99'
+                    stock: 25
+                    is_available: true
+                    created_at: '2026-11-28T10:00:00Z'
+                    updated_at: '2026-11-28T10:00:00Z'
+                  summary: Product response example
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+          description: Invalid product data.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Authentication required.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Administrator permission required.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Product not found.
+    delete:
+      operationId: products_destroy
+      description: Delete an existing product using its unique ID. Only administrators
+        can perform this operation. Products referenced by existing orders cannot
+        be deleted. If deletion succeeds, associated shopping cart items are automatically
+        removed. A successful deletion returns no response body.
+      summary: Delete a product
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - Products
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: Product deleted successfully.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Authentication required.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Administrator permission required.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Product not found.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Product cannot be deleted because it is referenced by existing
+            records.
+  /api/users/login/:
+    post:
+      operationId: users_login_create
+      description: Authenticate a user using their username and password. Returns
+        an access token and a refresh token when the credentials are valid. The access
+        token expires after 5 minutes. The refresh token expires after 24 hours.
+      summary: Log in and obtain JWT tokens
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+            examples:
+              LoginCredentials:
+                value:
+                  username: newcustomer
+                  password: ExamplePassword456!
+                summary: Login credentials
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginRequestRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              examples:
+                SuccessfulAuthentication:
+                  value:
+                    access: <access_token>
+                    refresh: <refresh_token>
+                  summary: Successful authentication
+          description: Authentication successful.
+        '400':
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                - type: object
+                  properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+              examples:
+                MissingPassword:
+                  value:
+                    password:
+                    - This field is required.
+                  summary: Missing password
+                MissingUsername:
+                  value:
+                    username:
+                    - This field is required.
+                  summary: Missing username
+                MalformedJSON:
+                  value:
+                    detail: JSON parse error - invalid JSON.
+                  summary: Malformed JSON
+          description: Invalid login data or malformed request.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                InvalidCredentials:
+                  value:
+                    detail: No active account found with the given credentials
+                  summary: Invalid credentials
+          description: Invalid credentials or inactive account.
+  /api/users/profile/:
+    get:
+      operationId: users_profile_retrieve
+      description: Returns the profile of the currently authenticated user. Requires
+        a valid JWT access token.
+      summary: Retrieve the authenticated user's profile
+      tags:
+      - Authentication
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                MissingAuthentication:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing authentication
+          description: Missing, invalid, or expired access token.
+  /api/users/register/:
+    post:
+      operationId: users_register_create
+      description: Create a new customer account. The username and email must be unique.
+        Email addresses are normalized to lowercase. Passwords must match and satisfy
+        Django's configured password validators. Password fields are never returned
+        in the response.
+      summary: Register a new customer
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            examples:
+              CustomerRegistration:
+                value:
+                  username: newcustomer
+                  email: customer@example.com
+                  password: ExamplePassword456!
+                  password2: ExamplePassword456!
+                summary: Valid registration request
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Register'
+              examples:
+                SuccessfulRegistration:
+                  value:
+                    id: 1
+                    username: newcustomer
+                    email: customer@example.com
+                  summary: Successful registration
+          description: Customer account created successfully.
+        '400':
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                - type: object
+                  properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+              examples:
+                DuplicateEmail:
+                  value:
+                    email:
+                    - This email is already registered.
+                  summary: Duplicate email
+                PasswordMismatch:
+                  value:
+                    password:
+                    - Passwords do not match.
+                  summary: Password mismatch
+                MissingEmail:
+                  value:
+                    email:
+                    - This field is required.
+                  summary: Missing email
+                MalformedJSON:
+                  value:
+                    detail: JSON parse error - invalid JSON.
+                  summary: Malformed JSON
+          description: Invalid registration data or malformed request.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWTErrorResponse'
+              examples:
+                InvalidJWTToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid
+                  summary: Invalid JWT token
+          description: Invalid or expired JWT credentials.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: CSRF validation failed during session authentication.
+  /api/users/token/refresh/:
+    post:
+      operationId: users_token_refresh_create
+      description: Exchange a valid refresh token for a new access token without requiring
+        the user to log in again. The refresh token must be valid and unexpired. The
+        new access token expires after 5 minutes. Refresh token rotation is disabled.
+      summary: Refresh an access token
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+            examples:
+              RefreshTokenRequest:
+                value:
+                  refresh: <refresh_token>
+                summary: Refresh token request
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RefreshRequestRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+              examples:
+                SuccessfulTokenRefresh:
+                  value:
+                    access: <new_access_token>
+                  summary: Successful token refresh
+          description: Access token refreshed successfully.
+        '400':
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: string
+                - type: object
+                  properties:
+                    detail:
+                      type: string
+                  required:
+                  - detail
+              examples:
+                MissingRefreshToken:
+                  value:
+                    refresh:
+                    - This field is required.
+                  summary: Missing refresh token
+                MalformedJSON:
+                  value:
+                    detail: JSON parse error - invalid JSON.
+                  summary: Malformed JSON
+          description: Invalid request data or malformed JSON.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWTErrorResponse'
+              examples:
+                InvalidRefreshToken:
+                  value:
+                    detail: Token is invalid
+                    code: token_not_valid
+                  summary: Invalid refresh token
+                IncorrectTokenType:
+                  value:
+                    detail: Token has wrong type
+                    code: token_not_valid
+                  summary: Incorrect token type
+          description: Invalid, expired, or incorrect token type.
+components:
+  schemas:
+    AddToCartRequest:
+      type: object
+      properties:
+        product:
+          type: integer
+        quantity:
+          type: integer
+          minimum: 1
+      required:
+      - product
+      - quantity
+    AuthenticationError:
+      type: object
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/JWTErrorMessage'
+      required:
+      - detail
+    Cart:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CartItem'
+          readOnly: true
+        total:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - items
+      - total
+      - updated_at
+    CartItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        product:
+          type: integer
+        product_name:
+          type: string
+          readOnly: true
+        product_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        quantity:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+      required:
+      - id
+      - product
+      - product_name
+      - product_price
+      - subtotal
+    Category:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        slug:
+          type: string
+          maxLength: 100
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+      required:
+      - id
+      - name
+      - slug
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    JWTErrorMessage:
+      type: object
+      properties:
+        token_class:
+          type: string
+        token_type:
+          type: string
+        message:
+          type: string
+      required:
+      - message
+      - token_class
+      - token_type
+    JWTErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/JWTErrorMessage'
+      required:
+      - code
+      - detail
+    LoginRequestRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: Registered username.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: Account password.
+      required:
+      - password
+      - username
+    LoginResponse:
+      type: object
+      properties:
+        access:
+          type: string
+          description: Short-lived JWT access token.
+        refresh:
+          type: string
+          description: JWT refresh token used to obtain new access tokens.
+      required:
+      - access
+      - refresh
+    Order:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        total_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - items
+      - status
+      - total_amount
+      - updated_at
+    OrderItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        product:
+          type: integer
+          readOnly: true
+        product_name:
+          type: string
+          readOnly: true
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        quantity:
+          type: integer
+          readOnly: true
+        subtotal:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,10}(?:\.\d{0,2})?$
+          readOnly: true
+      required:
+      - id
+      - price
+      - product
+      - product_name
+      - quantity
+      - subtotal
+    OrderStatusUpdate:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+    PaginatedCategoryList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    PaginatedOrderList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+    PaginatedProductList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+    PatchedOrderStatusUpdateRequest:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+    PatchedProductRequest:
+      type: object
+      properties:
+        category:
+          type: integer
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Product price must be greater than zero.
+        stock:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        is_available:
+          type: boolean
+    PatchedUpdateCartItemRequest:
+      type: object
+      properties:
+        quantity:
+          type: integer
+          minimum: 1
+    Product:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        category:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        slug:
+          type: string
+          maxLength: 100
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Product price must be greater than zero.
+        stock:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        is_available:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - category
+      - created_at
+      - id
+      - name
+      - price
+      - slug
+      - updated_at
+    ProductRequest:
+      type: object
+      properties:
+        category:
+          type: integer
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+        price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Product price must be greater than zero.
+        stock:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        is_available:
+          type: boolean
+      required:
+      - category
+      - name
+      - price
+      - slug
+    RefreshRequestRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: A valid and unexpired JWT refresh token.
+      required:
+      - refresh
+    RefreshResponse:
+      type: object
+      properties:
+        access:
+          type: string
+          description: New JWT access token.
+      required:
+      - access
+    Register:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          description: A valid and unique email address.
+      required:
+      - email
+      - id
+      - username
+    RegisterRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+        email:
+          type: string
+          format: email
+          minLength: 1
+          description: A valid and unique email address.
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+        password2:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - email
+      - password
+      - password2
+      - username
+    StatusEnum:
+      enum:
+      - pending
+      - processing
+      - shipped
+      - delivered
+      - cancelled
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `processing` - Processing
+        * `shipped` - Shipped
+        * `delivered` - Delivered
+        * `cancelled` - Cancelled
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+        email:
+          type: string
+          format: email
+          readOnly: true
+          title: Email address
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - date_joined
+      - email
+      - first_name
+      - id
+      - last_name
+      - username
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

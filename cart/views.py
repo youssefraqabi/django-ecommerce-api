@@ -15,7 +15,31 @@ from .serializers import (
     UpdateCartItemSerializer
 )
 
+from drf_spectacular.utils import (
+    extend_schema,
+    OpenApiResponse,
+    OpenApiExample,
+)
 
+from config.schema_serializers import (
+    AuthenticationErrorSerializer,
+    ErrorResponseSerializer,
+    BAD_REQUEST_SCHEMA,
+)
+
+@extend_schema(
+    tags=["Cart"],
+    summary="Retrieve shopping cart",
+    description=(
+        "Returns the authenticated user's shopping cart, "
+        "including its items, subtotals, and total price. "
+        "Creates an empty cart if one does not exist."
+    ),
+    responses={
+        200: CartSerializer,
+        401: AuthenticationErrorSerializer,
+    },
+)
 class CartDetailView(generics.RetrieveAPIView):
     serializer_class = CartSerializer
     authentication_classes = [JWTAuthentication]
@@ -31,6 +55,46 @@ class CartDetailView(generics.RetrieveAPIView):
         ).get(pk=cart.pk)
 
 
+@extend_schema(
+    tags=["Cart"],
+    summary="Add a product to the cart",
+    description=(
+        "Adds a product to the authenticated user's cart. "
+        "If the product already exists, its quantity is increased. "
+        "Product availability and stock are validated."
+    ),
+    request=AddToCartSerializer,
+    responses={
+        200: OpenApiResponse(
+            response=CartItemSerializer,
+            description="Existing cart item quantity increased.",
+        ),
+        201: OpenApiResponse(
+            response=CartItemSerializer,
+            description="New cart item created.",
+        ),
+        400: OpenApiResponse(
+            response=BAD_REQUEST_SCHEMA,
+            description="Invalid product, quantity, or insufficient stock.",
+        ),
+        401: AuthenticationErrorSerializer,
+    },
+    examples=[
+        OpenApiExample(
+            "Add product",
+            value={"product": 1, "quantity": 2},
+            request_only=True,
+        ),
+        OpenApiExample(
+            "Insufficient stock",
+            value={
+                "quantity": ["Not enough stock available."]
+            },
+            response_only=True,
+            status_codes=["400"],
+        ),
+    ],
+)
 class AddToCartView(generics.CreateAPIView):
     serializer_class = AddToCartSerializer
     authentication_classes = [JWTAuthentication]
@@ -88,7 +152,33 @@ class AddToCartView(generics.CreateAPIView):
                 else status.HTTP_200_OK
             )
         )
-        
+ 
+@extend_schema(
+    tags=["Cart"],
+    summary="Update cart item quantity",
+    description=(
+        "Replaces the quantity of an existing cart item. "
+        "Customers can only update their own cart items. "
+        "The new quantity must be positive and within available stock."
+    ),
+    request=UpdateCartItemSerializer,
+    responses={
+        200: CartItemSerializer,
+        400: OpenApiResponse(
+            response=BAD_REQUEST_SCHEMA,
+            description="Invalid quantity or unavailable stock.",
+        ),
+        401: AuthenticationErrorSerializer,
+        404: ErrorResponseSerializer,
+    },
+    examples=[
+        OpenApiExample(
+            "Update quantity",
+            value={"quantity": 3},
+            request_only=True,
+        ),
+    ],
+)       
 class UpdateCartItemView(generics.UpdateAPIView):
     serializer_class = UpdateCartItemSerializer
     authentication_classes = [JWTAuthentication]
@@ -131,7 +221,23 @@ class UpdateCartItemView(generics.UpdateAPIView):
 
             return Response(CartItemSerializer(item).data)
     
+@extend_schema(
+    tags=["Cart"],
+    summary="Remove a cart item",
+    description=(
+        "Removes an item from the authenticated user's cart. "
+        "Customers cannot delete another user's cart items."
+    ),
+    responses={
+        204: OpenApiResponse(
+            description="Cart item deleted successfully.",
+        ),
+        401: AuthenticationErrorSerializer,
+        404: ErrorResponseSerializer,
+    },
+)
 class DeleteCartItemView(generics.DestroyAPIView):
+    serializer_class = CartItemSerializer
     authentication_classes = [JWTAuthentication]
     permission_classes = [permissions.IsAuthenticated]
 
@@ -144,7 +250,7 @@ class DeleteCartItemView(generics.DestroyAPIView):
         with transaction.atomic():
             get_object_or_404(
                 Cart.objects.select_for_update(),
-                user=request.user
+                user=request.user,
             )
 
             return super().destroy(

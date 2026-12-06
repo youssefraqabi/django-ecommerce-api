@@ -45,6 +45,8 @@ INSTALLED_APPS = [
      # Third-party apps
     "rest_framework",
     "django_filters",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     
     # local apps
     "products",
@@ -148,14 +150,31 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": (
         "rest_framework.pagination.PageNumberPagination"
     ),
-    "PAGE_SIZE":5,
-    
+    "PAGE_SIZE": 5,
+
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.SessionAuthentication",
         "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
     ],
 
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
 LOGIN_REDIRECT_URL = "/api/products/"
 LOGOUT_REDIRECT_URL = "/api/products/"
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "E-commerce REST API",
+    "DESCRIPTION": (
+        "A Django REST Framework e-commerce API featuring "
+        "product management, JWT authentication, shopping cart, "
+        "order processing, and PostgreSQL concurrency protection."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "REDOC_DIST": "SIDECAR",
+    "COMPONENT_SPLIT_REQUEST": True,
+}

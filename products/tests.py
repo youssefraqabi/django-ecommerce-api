@@ -7,6 +7,8 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import Category, Product
+from cart.models import Cart, CartItem
+from orders.models import Order, OrderItem
 
 User = get_user_model()
 
@@ -46,7 +48,31 @@ class ProductAPITestCase(APITestCase):
         self.detail_url = reverse(
             "product-detail",
             args=[self.product.id],
-        ) 
+        )
+    def create_order_item(self):
+        order = Order.objects.create(
+            user=self.normal_user,
+            total_amount=self.product.price * 2,
+        )
+
+        return OrderItem.objects.create(
+            order=order,
+            product=self.product,
+            product_name=self.product.name,
+            price=self.product.price,
+            quantity=2,
+        )
+
+    def create_cart_item(self):
+        cart, _ = Cart.objects.get_or_create(
+            user=self.normal_user,
+        )
+
+        return CartItem.objects.create(
+            cart=cart,
+            product=self.product,
+            quantity=2,
+        )
         
     def test_product_list(self):
         response = self.client.get(self.list_url)
@@ -268,5 +294,106 @@ class ProductAPITestCase(APITestCase):
         self.assertTrue(
             Product.objects.filter(
                 id=self.product.id
+            ).exists()
+        )
+    
+    def test_cannot_delete_product_referenced_by_order(self):
+        order_item = self.create_order_item()
+
+        self.client.force_authenticate(
+            user=self.admin_user
+        )
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_409_CONFLICT,
+        )
+
+        self.assertEqual(
+            response.data["detail"],
+            "This product cannot be deleted because "
+            "it is referenced by existing records.",
+        )
+
+        self.assertTrue(
+            Product.objects.filter(
+                pk=self.product.pk
+            ).exists()
+        )
+
+        self.assertTrue(
+            OrderItem.objects.filter(
+                pk=order_item.pk
+            ).exists()
+        )
+
+        self.assertTrue(
+            Order.objects.filter(
+                pk=order_item.order_id
+            ).exists()
+        )
+    def test_delete_product_cascades_cart_items(self):
+        cart_item = self.create_cart_item()
+
+        self.client.force_authenticate(
+            user=self.admin_user
+        )
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        self.assertFalse(
+            Product.objects.filter(
+                pk=self.product.pk
+            ).exists()
+        )
+
+        self.assertFalse(
+            CartItem.objects.filter(
+                pk=cart_item.pk
+            ).exists()
+        )
+
+        self.assertTrue(
+            Cart.objects.filter(
+                pk=cart_item.cart_id
+            ).exists()
+        )
+    def test_protected_deletion_preserves_cart_items(self):
+        order_item = self.create_order_item()
+        cart_item = self.create_cart_item()
+
+        self.client.force_authenticate(
+            user=self.admin_user
+        )
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_409_CONFLICT,
+        )
+
+        self.assertTrue(
+            Product.objects.filter(
+                pk=self.product.pk
+            ).exists()
+        )
+
+        self.assertTrue(
+            OrderItem.objects.filter(
+                pk=order_item.pk
+            ).exists()
+        )
+
+        self.assertTrue(
+            CartItem.objects.filter(
+                pk=cart_item.pk
             ).exists()
         )

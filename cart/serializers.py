@@ -53,7 +53,7 @@ class CartSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-    def get_total(self, obj):
+    def get_total(self, obj) -> str:
         total = sum(
             (item.subtotal for item in obj.items.all()),
             Decimal("0.00"),
