@@ -1,0 +1,17 @@
+venv/
+.venv/
+.git/
+.github/
+.env
+.env.*
+!.env.example
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.sqlite3
+.pytest_cache/
+.coverage
+htmlcov/
+.vscode/
+.idea/
