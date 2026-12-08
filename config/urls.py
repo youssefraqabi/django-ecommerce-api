@@ -50,4 +50,3 @@ urlpatterns = [
 ),
     path("api/health/", health_check, name="health-check"),
 ]
-
