@@ -22,6 +22,8 @@ from drf_spectacular.views import (
     SpectacularRedocView,
 )
 
+from .views import health_check
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api-auth/", include("rest_framework.urls")),
@@ -46,4 +48,6 @@ urlpatterns = [
     SpectacularRedocView.as_view(url_name="schema"),
     name="redoc",
 ),
+    path("api/health/", health_check, name="health-check"),
 ]
+

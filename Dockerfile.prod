@@ -1,0 +1,28 @@
+
+FROM python:3.14.3-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV DJANGO_SETTINGS_MODULE=config.production
+ENV HOME=/home/app
+
+WORKDIR /app
+
+COPY requirements.txt .
+
+RUN pip install --no-cache-dir -r requirements.txt
+
+RUN groupadd --system app \
+    && useradd --system --gid app \
+       --create-home --home-dir /home/app app
+
+COPY --chown=app:app . .
+
+RUN mkdir -p /app/staticfiles \
+    && chown app:app /app/staticfiles
+
+USER app
+
+EXPOSE 8000
+
+CMD ["sh", "/app/docker/entrypoint.prod.sh"]
