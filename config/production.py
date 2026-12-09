@@ -112,3 +112,29 @@ LOGGING = {
         "level": "INFO",
     },
 }
+
+# Production database connection
+DATABASES["default"]["OPTIONS"] = {
+    "sslmode": os.getenv("DB_SSLMODE", "require"),
+}
+
+DATABASES["default"]["CONN_MAX_AGE"] = 60
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+
+
+# Reverse proxy configuration
+if os.getenv("DJANGO_TRUST_PROXY", "False") == "True":
+    SECURE_PROXY_SSL_HEADER = (
+        "HTTP_X_FORWARDED_PROTO",
+        "https",
+    )
+
+
+# Trusted CSRF origins
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "DJANGO_CSRF_TRUSTED_ORIGINS", ""
+    ).split(",")
+    if origin.strip()
+]
